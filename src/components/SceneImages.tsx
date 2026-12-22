@@ -11,6 +11,7 @@ export function SceneImages() {
   const episode = studio.activeEpisode;
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [targetId, setTargetId] = useState<string | null>(null);
+  const [generatingId, setGeneratingId] = useState<string | null>(null);
   if (!series || !episode) return null;
   const beats = [...episode.beats].sort((a, b) => a.sortOrder - b.sortOrder);
   const target = beats.find((beat) => beat.id === targetId) || beats[0];
@@ -89,16 +90,33 @@ export function SceneImages() {
               />
               {beat.promptEdited && <p className="micro">Edited by you. Refresh from locks to rebuild it.</p>}
               <div className="row-between">
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => {
-                    setTargetId(beat.id);
-                    setLibraryOpen(true);
-                  }}
-                >
-                  Attach from library
-                </button>
+                <div className="head-actions">
+                  <button
+                    type="button"
+                    className="btn btn-gold"
+                    data-testid={`generate-image-${beat.key}`}
+                    disabled={generatingId === beat.id}
+                    onClick={() => {
+                      setGeneratingId(beat.id);
+                      void studio
+                        .generateBeatImage(beat.id, beat.prompt)
+                        .catch(() => undefined)
+                        .finally(() => setGeneratingId(null));
+                    }}
+                  >
+                    {generatingId === beat.id ? "Generating…" : "Generate Image"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => {
+                      setTargetId(beat.id);
+                      setLibraryOpen(true);
+                    }}
+                  >
+                    Attach from library
+                  </button>
+                </div>
                 {beat.imageUrl && (
                   <button type="button" className="btn btn-ghost danger-text" onClick={() => void studio.clearMedia("beat", beat.id)}>
                     Remove still

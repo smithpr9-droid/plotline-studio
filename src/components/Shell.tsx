@@ -10,6 +10,7 @@ import { VoiceSfx } from "./VoiceSfx";
 import { VideoClips } from "./VideoClips";
 import { ExportView } from "./ExportView";
 import { StudyGuide } from "./StudyGuide";
+import { NewSeriesWizard } from "./NewSeriesWizard";
 import { IconBook, Spark } from "./ui";
 
 export function Shell() {
@@ -309,7 +310,7 @@ function EpisodeBar() {
 function Modals() {
   const studio = useStudio();
   if (!studio.modal) return null;
-  if (studio.modal.type === "new-series") return <NewSeriesModal />;
+  if (studio.modal.type === "new-series") return <NewSeriesWizard />;
   const modal = studio.modal;
   return (
     <div className="overlay" role="presentation" onMouseDown={() => studio.setModal(null)}>
@@ -331,88 +332,6 @@ function Modals() {
           </button>
         </div>
       </div>
-    </div>
-  );
-}
-
-function NewSeriesModal() {
-  const studio = useStudio();
-  const [name, setName] = useState("");
-  const [title, setTitle] = useState("");
-  const [theme, setTheme] = useState("High-Stakes Micro-Drama");
-  const [episodeNumber, setEpisodeNumber] = useState("1");
-  const [episodeTitle, setEpisodeTitle] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState("");
-  return (
-    <div className="overlay" role="presentation" onMouseDown={() => studio.setModal(null)}>
-      <form
-        className="modal narrow"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="new-series-title"
-        onMouseDown={(event) => event.stopPropagation()}
-        onSubmit={(event) => {
-          event.preventDefault();
-          const number = Number(episodeNumber);
-          if (!name.trim()) {
-            setProblem("Give the project a name.");
-            return;
-          }
-          if (!Number.isInteger(number) || number < 1 || number > 999) {
-            setProblem("Episode numbers start at 1. Episode 10 is a fine place to begin.");
-            return;
-          }
-          setBusy(true);
-          void studio
-            .createSeries({
-              name: name.trim(),
-              title: title.trim() || name.trim(),
-              theme: theme.trim(),
-              episodeNumber: number,
-              episodeTitle: episodeTitle.trim() || "Untitled Episode",
-            })
-            .catch((caught: Error) => {
-              setProblem(caught.message);
-              setBusy(false);
-            });
-        }}
-      >
-        <p className="eyebrow">Fresh series</p>
-        <h2 id="new-series-title">Start a show of your own</h2>
-        <p className="micro">The sample stays where it is. This series gets its own cast and episode list.</p>
-        <label>
-          Project name
-          <input value={name} onChange={(event) => setName(event.target.value)} placeholder="The Holding" autoFocus required />
-        </label>
-        <label>
-          Series title
-          <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Same as the project, or the in-world title" />
-        </label>
-        <label>
-          Theme
-          <input value={theme} onChange={(event) => setTheme(event.target.value)} />
-        </label>
-        <div className="split">
-          <label>
-            First episode number
-            <input value={episodeNumber} inputMode="numeric" onFocus={(event) => event.currentTarget.select()} onChange={(event) => setEpisodeNumber(event.target.value)} />
-          </label>
-          <label>
-            Episode title
-            <input value={episodeTitle} onChange={(event) => setEpisodeTitle(event.target.value)} placeholder="Untitled Episode" />
-          </label>
-        </div>
-        {problem && <p className="form-error">{problem}</p>}
-        <div className="modal-actions">
-          <button type="button" className="btn btn-ghost" onClick={() => studio.setModal(null)}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn-purple" disabled={busy} data-testid="create-series-submit">
-            {busy ? "Creating…" : "Create series"}
-          </button>
-        </div>
-      </form>
     </div>
   );
 }

@@ -53,8 +53,89 @@ function loadVoices(): Promise<SpeechSynthesisVoice[]> {
   });
 }
 
+function configureUtterance(utterance: SpeechSynthesisUtterance, member: CastMember | null | undefined, slot: number, voices: SpeechSynthesisVoice[]) {
+  utterance.voice = pickVoice(voices, slot, member?.voiceAccent || "General American");
+  utterance.pitch = TONE_PITCH[member?.voiceTone || "warm"] ?? 1;
+  utterance.rate = PACING_RATE[member?.voicePacing || "measured"] ?? 1;
+  utterance.volume = ENERGY_VOLUME[member?.voiceEnergy || "medium"] ?? 0.9;
+  if (utterance.voice) utterance.lang = utterance.voice.lang;
+}
+
+let activeStop: (() => void) | null = null;
+
+function takeOver(stop: () => void) {
+  const previous = activeStop;
+  activeStop = stop;
+  if (previous && previous !== stop) previous();
+}
+
+export function characterSampleLine(member: CastMember, slot: number, lines: DialogueLine[]): string {
+  const spoken = lines
+    .filter((line) => line.slot === slot && line.text.trim())
+    .sort((a, b) => a.startSec - b.startSec || a.sortOrder - b.sortOrder)[0];
+  if (spoken) return spoken.text.trim();
+  const name = member.name.trim() || "this character";
+  return `Hi, I'm ${name}. This is how my locked voice sounds.`;
+}
+
+export function cancelActiveSpeech() {
+  activeStop?.();
+  if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.cancel();
+}
+
+export function previewCharacterVoice(member: CastMember, slot: number, sampleText: string, onDone: () => void): { stop: () => void } | null {
+  if (!speechAvailable()) return null;
+  const synth = window.speechSynthesis;
+  const text = sampleText.trim() || characterSampleLine(member, slot, []);
+  let stopped = false;
+  let finished = false;
+  let timer = 0;
+  const hadActive = activeStop !== null;
+  let stop = () => {};
+
+  const finish = (cancelSpeech: boolean) => {
+    if (finished) return;
+    finished = true;
+    stopped = true;
+    window.clearTimeout(timer);
+    if (activeStop === stop) activeStop = null;
+    if (cancelSpeech) synth.cancel();
+    onDone();
+  };
+
+  const speak = (voices: SpeechSynthesisVoice[]) => {
+    if (stopped) return;
+    const utterance = new SpeechSynthesisUtterance(text);
+    configureUtterance(utterance, member, slot, voices);
+    utterance.onend = () => finish(false);
+    utterance.onerror = () => finish(false);
+    synth.resume();
+    synth.speak(utterance);
+  };
+
+  stop = () => finish(true);
+  takeOver(stop);
+
+  try {
+    const ready = synth.getVoices();
+    if (!hadActive && ready.length) speak(ready);
+    else {
+      void loadVoices().then((voices) => {
+        if (stopped) return;
+        timer = window.setTimeout(() => speak(voices), hadActive ? 80 : 0);
+      });
+    }
+  } catch {
+    finish(true);
+    return null;
+  }
+
+  return { stop };
+}
+
 export function speechAvailable(): boolean {
-  return typeof window !== "undefined" && "speechSynthesis" in window;
+  const synth = typeof window !== "undefined" ? window.speechSynthesis : undefined;
+  return !!synth && typeof synth.speak === "function" && typeof synth.cancel === "function" && typeof synth.getVoices === "function";
 }
 
 export function startDialogue(options: {
@@ -69,16 +150,26 @@ export function startDialogue(options: {
   let raf = 0;
   const origin = performance.now() - options.from * 1000;
   const synth = window.speechSynthesis;
+  const keepAlive = window.setInterval(() => {
+    if (!stopped) synth?.resume();
+  }, 4000);
+
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    if (activeStop === stop) activeStop = null;
+    cancelAnimationFrame(raf);
+    timers.forEach((timer) => window.clearTimeout(timer));
+    window.clearInterval(keepAlive);
+    synth?.cancel();
+  };
+  takeOver(stop);
 
   const speak = (line: DialogueLine, voices: SpeechSynthesisVoice[]) => {
     if (stopped || !synth || !line.text.trim()) return;
     const member = options.cast[line.slot - 1];
     const utterance = new SpeechSynthesisUtterance(line.text);
-    utterance.voice = pickVoice(voices, line.slot, member?.voiceAccent || "General American");
-    utterance.pitch = TONE_PITCH[member?.voiceTone || "warm"] ?? 1;
-    utterance.rate = PACING_RATE[member?.voicePacing || "measured"] ?? 1;
-    utterance.volume = ENERGY_VOLUME[member?.voiceEnergy || "medium"] ?? 0.9;
-    if (utterance.voice) utterance.lang = utterance.voice.lang;
+    configureUtterance(utterance, member, line.slot, voices);
     synth.cancel();
     synth.speak(utterance);
   };
@@ -88,7 +179,7 @@ export function startDialogue(options: {
     const time = (performance.now() - origin) / 1000;
     if (time >= options.duration) {
       options.onTime(options.duration, true);
-      synth?.cancel();
+      stop();
       return;
     }
     options.onTime(time, false);
@@ -110,19 +201,7 @@ export function startDialogue(options: {
     }
   });
 
-  const keepAlive = window.setInterval(() => {
-    if (!stopped) synth?.resume();
-  }, 4000);
-
   raf = requestAnimationFrame(tick);
 
-  return {
-    stop() {
-      stopped = true;
-      cancelAnimationFrame(raf);
-      timers.forEach((timer) => window.clearTimeout(timer));
-      window.clearInterval(keepAlive);
-      synth?.cancel();
-    },
-  };
+  return { stop };
 }

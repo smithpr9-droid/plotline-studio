@@ -1,12 +1,17 @@
+import { useEffect, useState } from "react";
+import { LOOK_CHIPS, lookFor, suggestLook } from "../../shared/wizard.js";
 import { ACCENTS, ENERGIES, PACINGS, TONES } from "../lib/options";
+import { cancelActiveSpeech, characterSampleLine } from "../lib/speech";
 import type { CastMember } from "../types";
 import { useStudio } from "../studio";
+import { VoicePreviewButton } from "./VoicePreviewButton";
 import { Portrait, Toggle } from "./ui";
 
 export function CastLock() {
   const studio = useStudio();
   const series = studio.activeSeries;
   const episode = studio.activeEpisode;
+  useEffect(() => cancelActiveSpeech, []);
   if (!series || !episode) return null;
   const slots = [0, 1, 2].map((index) => series.cast.find((member) => member.id === episode.assignedIds[index]) || null);
   const assign = (index: number, castId: string | null) => {
@@ -35,7 +40,7 @@ export function CastLock() {
               {member?.locked && <em className="pill">Voice Locked</em>}
             </header>
             {member ? (
-              <CastEditor member={member} onChange={(patch) => studio.updateCast(member.id, patch)} onUpload={(file) => void studio.upload("portrait", member.id, file)} onClear={() => void studio.clearMedia("portrait", member.id)} />
+              <CastEditor member={member} slot={index + 1} premise={`${series.title} ${series.theme} ${episode.story}`} sampleText={characterSampleLine(member, index + 1, episode.lines)} onChange={(patch) => studio.updateCast(member.id, patch)} onUpload={(file) => void studio.upload("portrait", member.id, file)} onClear={() => void studio.clearMedia("portrait", member.id)} />
             ) : (
               <div className="empty-slot">
                 <Portrait url={null} name={`${index + 1}`} size={96} />
@@ -111,15 +116,47 @@ export function CastLock() {
 
 function CastEditor({
   member,
+  slot,
+  premise,
+  sampleText,
   onChange,
   onUpload,
   onClear,
 }: {
   member: CastMember;
+  slot: number;
+  premise: string;
+  sampleText: string;
   onChange: (patch: Partial<CastMember>) => void;
   onUpload: (file: File) => void;
   onClear: () => void;
 }) {
+  const [reroll, setReroll] = useState(0);
+  const applyLook = (look: string, seed: number) => {
+    const next = lookFor(look, premise, seed);
+    onChange({
+      wardrobe: next.wardrobe,
+      hairstyle: next.hairstyle,
+      visualDetails: next.visualDetails,
+      voiceTone: next.voiceTone,
+      voiceAccent: next.voiceAccent,
+      voiceEnergy: next.voiceEnergy,
+      voicePacing: next.voicePacing,
+    });
+  };
+  useEffect(() => {
+    if (member.wardrobe.trim()) return;
+    const next = suggestLook({ premise, roleIndex: slot - 1, seed: slot });
+    onChange({
+      wardrobe: next.wardrobe,
+      hairstyle: next.hairstyle,
+      visualDetails: next.visualDetails,
+      voiceTone: next.voiceTone,
+      voiceAccent: next.voiceAccent,
+      voiceEnergy: next.voiceEnergy,
+      voicePacing: next.voicePacing,
+    });
+  }, [member.id, member.wardrobe, onChange, premise, slot]);
   return (
     <div className="cast-editor">
       <div className="portrait-row">
@@ -151,6 +188,35 @@ function CastEditor({
         Handle
         <input value={member.handle} aria-label={`${member.name} handle`} onChange={(event) => onChange({ handle: event.target.value })} />
       </label>
+      <div className="look-tools">
+        <div className="choice-row">
+          {LOOK_CHIPS.map((look) => (
+            <button key={look} type="button" className="chip" onClick={() => applyLook(look, reroll)}>
+              {look}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={() => {
+            const nextSeed = reroll + 1;
+            setReroll(nextSeed);
+            const next = suggestLook({ premise, roleIndex: slot - 1, seed: nextSeed });
+            onChange({
+              wardrobe: next.wardrobe,
+              hairstyle: next.hairstyle,
+              visualDetails: next.visualDetails,
+              voiceTone: next.voiceTone,
+              voiceAccent: next.voiceAccent,
+              voiceEnergy: next.voiceEnergy,
+              voicePacing: next.voicePacing,
+            });
+          }}
+        >
+          Suggest wardrobe
+        </button>
+      </div>
       <label>
         Wardrobe
         <textarea rows={2} value={member.wardrobe} aria-label={`${member.name} wardrobe`} onChange={(event) => onChange({ wardrobe: event.target.value })} />
@@ -202,7 +268,10 @@ function CastEditor({
           <strong>Lock Cast & Voice</strong>
           <p className="micro">Locked looks and voices are repeated in every image and speech preview.</p>
         </div>
-        <Toggle on={member.locked} onChange={(locked) => onChange({ locked })} label={`Lock cast and voice for ${member.name}`} testId={`cast-lock-${member.handle}`} />
+        <div className="lock-actions">
+          <VoicePreviewButton member={member} slot={slot} sampleText={sampleText} />
+          <Toggle on={member.locked} onChange={(locked) => onChange({ locked })} label={`Lock cast and voice for ${member.name}`} testId={`cast-lock-${member.handle}`} />
+        </div>
       </div>
     </div>
   );

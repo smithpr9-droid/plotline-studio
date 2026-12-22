@@ -1,6 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { lineLabel, slotsFor } from "../lib/format";
+import { cancelActiveSpeech, characterSampleLine } from "../lib/speech";
 import { useStudio } from "../studio";
+import { VoicePreviewButton } from "./VoicePreviewButton";
 import { LockIcon, Portrait, Toggle } from "./ui";
 
 export function MainStage() {
@@ -8,6 +10,7 @@ export function MainStage() {
   const series = studio.activeSeries;
   const episode = studio.activeEpisode;
   const [seed, setSeed] = useState(1);
+  useEffect(() => cancelActiveSpeech, []);
   if (!series || !episode) return null;
   const slots = slotsFor(series, episode);
   const lockedCount = Object.values(episode.locks).filter(Boolean).length;
@@ -33,6 +36,7 @@ export function MainStage() {
                     )}
                   </div>
                   <span className={member.locked ? "pill" : "pill off"}>{member.locked ? "Voice Locked" : "Voice open"}</span>
+                  <VoicePreviewButton member={member} slot={index + 1} sampleText={characterSampleLine(member, index + 1, episode.lines)} />
                 </>
               ) : (
                 <button type="button" className="empty-person" onClick={() => studio.openTab("cast")}>

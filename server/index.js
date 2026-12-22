@@ -17,13 +17,16 @@ import {
   deleteSeries,
   duplicateEpisode,
   getStudio,
+  readBeat,
   setMedia,
   updateCast,
   updateEpisode,
   updateLibrary,
   updateSeries,
   uploadDir,
+  writeBeatPrompt,
 } from "./db.js";
+import { generateImageBytes, imageExtension } from "./images.js";
 import { seedIfEmpty } from "./seed.js";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
@@ -128,6 +131,23 @@ app.delete("/api/library/:id", asyncRoute(async (req, res) => {
 app.post("/api/media/clear", asyncRoute(async (req, res) => {
   clearMedia({ kind: req.body?.kind, ownerId: req.body?.ownerId });
   res.json(getStudio());
+}));
+
+app.post("/api/beats/:beatId/generate-image", asyncRoute(async (req, res) => {
+  const beat = readBeat(req.params.beatId);
+  const prompt = String(req.body?.prompt || beat.prompt || "").trim();
+  if (typeof req.body?.prompt === "string" && req.body.prompt.trim()) writeBeatPrompt(beat.id, req.body.prompt.trim());
+  const bytes = await generateImageBytes(prompt);
+  const filename = `${crypto.randomUUID()}${imageExtension(bytes)}`;
+  const full = path.join(uploadDir, filename);
+  fs.writeFileSync(full, bytes);
+  try {
+    setMedia({ kind: "beat", ownerId: beat.id, url: `/uploads/${filename}` });
+  } catch (error) {
+    fs.rmSync(full, { force: true });
+    throw error;
+  }
+  res.status(201).json({ url: `/uploads/${filename}`, beatId: beat.id, studio: getStudio() });
 }));
 
 app.post(

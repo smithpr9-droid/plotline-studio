@@ -20,8 +20,32 @@ function json(body: unknown): RequestInit {
 
 export const api = {
   studio: () => send<StudioData>("/api/studio"),
-  createSeries: (body: { name: string; title?: string; theme?: string; episodeNumber?: number; episodeTitle?: string }) =>
-    send<{ seriesId: string; episodeId: string; studio: StudioData }>("/api/series", json(body)),
+  createSeries: (body: {
+    name: string;
+    title?: string;
+    theme?: string;
+    premise?: string;
+    episodeNumber?: number;
+    episodeTitle?: string;
+    story?: string;
+    hook?: string;
+    twist?: string;
+    cliffhanger?: string;
+    cast?: Array<{
+      name: string;
+      look?: string;
+      wardrobe?: string;
+      hairstyle?: string;
+      visualDetails?: string;
+      voiceTone?: string;
+      voiceAccent?: string;
+      voiceEnergy?: string;
+      voicePacing?: string;
+      locked?: boolean;
+    }>;
+  }) => send<{ seriesId: string; episodeId: string; studio: StudioData }>("/api/series", json(body)),
+  generateBeatImage: (beatId: string, prompt: string) =>
+    send<{ url: string; beatId: string; studio: StudioData }>(`/api/beats/${beatId}/generate-image`, json({ prompt })),
   updateSeries: (id: string, body: Partial<Pick<Series, "name" | "title" | "theme">>) =>
     send<StudioData>(`/api/series/${id}`, { ...json(body), method: "PATCH" }),
   deleteSeries: (id: string) => send<StudioData>(`/api/series/${id}`, { method: "DELETE" }),

@@ -15,6 +15,7 @@ import {
   emptyLocks,
   freshBeats,
 } from "../shared/generate.js";
+import { draftShow, lookFor, suggestLook } from "../shared/wizard.js";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 export const dataDir = path.join(root, "data");
@@ -461,11 +462,14 @@ export function createSeries(input) {
   if (!Number.isInteger(number) || number < 1 || number > 999) {
     throw httpError(400, "Episode numbers start at 1.");
   }
+  const wizardCast = Array.isArray(input.cast) ? input.cast.slice(0, 3) : [];
+  const fromWizard = wizardCast.length === 3;
   return tx(() => {
     const seriesId = id();
     const stamp = now();
     const title = String(input.title || name).trim() || name;
-    const theme = String(input.theme || "High-Stakes Micro-Drama").trim();
+    const premise = String(input.premise || input.theme || "").trim();
+    const theme = String(input.theme || premise || "High-Stakes Micro-Drama").trim();
     db.prepare("insert into series (id, name, title, theme, is_sample, created_at, updated_at) values (?, ?, ?, ?, 0, ?, ?)").run(
       seriesId,
       name,
@@ -474,37 +478,43 @@ export function createSeries(input) {
       stamp,
       stamp,
     );
-    const cast = STARTERS.map((starter, index) => {
+    const source = fromWizard ? wizardCast : STARTERS;
+    const cast = source.map((starter, index) => {
+      const look = fromWizard
+        ? lookFor(starter.look || "", premise, index)
+        : null;
+      const memberName = String(starter.name || `Character ${index + 1}`).trim() || `Character ${index + 1}`;
       const member = {
         id: id(),
-        name: starter.name,
-        handle: autoHandle(starter.name, index + 1),
+        name: memberName,
+        handle: autoHandle(memberName, index + 1),
         handleEdited: false,
         portraitUrl: null,
-        wardrobe: "",
-        hairstyle: "",
-        visualDetails: "",
-        voiceTone: starter.voiceTone,
-        voiceAccent: "General American",
-        voiceEnergy: starter.voiceEnergy,
-        voicePacing: starter.voicePacing,
-        locked: false,
+        wardrobe: String(starter.wardrobe || look?.wardrobe || ""),
+        hairstyle: String(starter.hairstyle || look?.hairstyle || ""),
+        visualDetails: String(starter.visualDetails || look?.visualDetails || ""),
+        voiceTone: starter.voiceTone || look?.voiceTone || "warm",
+        voiceAccent: starter.voiceAccent || look?.voiceAccent || "General American",
+        voiceEnergy: starter.voiceEnergy || look?.voiceEnergy || "medium",
+        voicePacing: starter.voicePacing || look?.voicePacing || "measured",
+        locked: fromWizard ? true : false,
         sortOrder: index,
       };
       insertCast(seriesId, member, index);
       return member;
     });
     const series = { id: seriesId, title, theme };
+    const drafted = fromWizard ? draftShow({ premise, title, cast }) : null;
     const episodeId = id();
     const draft = {
       id: episodeId,
       number,
-      title: String(input.episodeTitle || "Untitled Episode").trim() || "Untitled Episode",
-      story: "",
-      hook: "",
-      twist: "",
-      cliffhanger: "",
-      locks: emptyLocks(false),
+      title: String(input.episodeTitle || drafted?.episodeTitle || "Untitled Episode").trim() || "Untitled Episode",
+      story: String(input.story || drafted?.story || ""),
+      hook: String(input.hook || drafted?.hook || ""),
+      twist: String(input.twist || drafted?.twist || ""),
+      cliffhanger: String(input.cliffhanger || drafted?.cliffhanger || ""),
+      locks: fromWizard ? { ...emptyLocks(false), seriesName: true } : emptyLocks(false),
       assignedIds: cast.map((member) => member.id),
       scriptCustom: false,
       clipsCustom: false,
@@ -545,15 +555,24 @@ export function createCast(seriesId, input) {
       if (episode.series_id !== seriesId) throw httpError(400, "That episode belongs to another series.");
       slot = Number(input.slot);
     }
+    const series = db.prepare("select title, theme from series where id = ?").get(seriesId);
+    const look = suggestLook({
+      premise: `${series?.title || ""} ${series?.theme || ""}`,
+      roleIndex: slot ? slot - 1 : sortOrder,
+      seed: sortOrder,
+    });
     const member = {
       id: id(),
       name,
       handle: autoHandle(name, slot),
       handleEdited: false,
-      voiceTone: "warm",
-      voiceAccent: "General American",
-      voiceEnergy: "medium",
-      voicePacing: "measured",
+      wardrobe: look.wardrobe,
+      hairstyle: look.hairstyle,
+      visualDetails: look.visualDetails,
+      voiceTone: look.voiceTone,
+      voiceAccent: look.voiceAccent,
+      voiceEnergy: look.voiceEnergy,
+      voicePacing: look.voicePacing,
       locked: false,
       sortOrder,
     };
@@ -819,6 +838,17 @@ function unlinkIfUnused(url) {
     )
     .get(url, url, url, url);
   if (!used) safeUnlink(url);
+}
+
+export function readBeat(beatId) {
+  const row = db.prepare("select id, prompt, image_url from beats where id = ?").get(beatId);
+  if (!row) throw httpError(404, "Scene beat not found.");
+  return row;
+}
+
+export function writeBeatPrompt(beatId, prompt) {
+  readBeat(beatId);
+  db.prepare("update beats set prompt = ?, prompt_edited = 1 where id = ?").run(String(prompt || ""), beatId);
 }
 
 export function setMedia({ kind, ownerId, url }) {

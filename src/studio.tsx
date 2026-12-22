@@ -66,7 +66,31 @@ type StudioContextValue = {
   refreshBeats: (seed: number) => void;
   rebuildScript: () => void;
   rebuildClips: () => void;
-  createSeries: (input: { name: string; title?: string; theme?: string; episodeNumber?: number; episodeTitle?: string }) => Promise<void>;
+  createSeries: (input: {
+    name: string;
+    title?: string;
+    theme?: string;
+    premise?: string;
+    episodeNumber?: number;
+    episodeTitle?: string;
+    story?: string;
+    hook?: string;
+    twist?: string;
+    cliffhanger?: string;
+    cast?: Array<{
+      name: string;
+      look?: string;
+      wardrobe?: string;
+      hairstyle?: string;
+      visualDetails?: string;
+      voiceTone?: string;
+      voiceAccent?: string;
+      voiceEnergy?: string;
+      voicePacing?: string;
+      locked?: boolean;
+    }>;
+  }) => Promise<void>;
+  generateBeatImage: (beatId: string, prompt: string) => Promise<void>;
   deleteSeries: (id: string) => Promise<void>;
   createEpisode: (seriesId: string) => Promise<void>;
   duplicateEpisode: (id: string) => Promise<void>;
@@ -583,13 +607,25 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     toast("Clip timeline rebuilt around 30 seconds.");
   };
 
-  const createSeriesAction = async (input: { name: string; title?: string; theme?: string; episodeNumber?: number; episodeTitle?: string }) => {
+  const createSeriesAction = async (input: Parameters<StudioContextValue["createSeries"]>[0]) => {
     await flushAll();
     const result = await api.createSeries(input);
     adopt(result.studio.series);
     setModal(null);
     openEpisode(result.seriesId, result.episodeId, "stage");
-    toast("Fresh series created. You're on Main Stage.");
+    toast(input.cast?.length ? "Your show is ready. Episode 1 is written and the cast is locked." : "Fresh series created. You're on Main Stage.");
+  };
+
+  const generateBeatImage = async (beatId: string, prompt: string) => {
+    await flushAll();
+    try {
+      const result = await api.generateBeatImage(beatId, prompt);
+      adopt(result.studio.series);
+      toast("Scene image saved.");
+    } catch (caught) {
+      toast(caught instanceof Error ? caught.message : "Could not generate that image.");
+      throw caught;
+    }
   };
 
   const deleteSeriesAction = async (id: string) => {
@@ -713,6 +749,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       rebuildScript,
       rebuildClips,
       createSeries: createSeriesAction,
+      generateBeatImage,
       deleteSeries: deleteSeriesAction,
       createEpisode: createEpisodeAction,
       duplicateEpisode: duplicateEpisodeAction,
